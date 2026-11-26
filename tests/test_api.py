@@ -126,7 +126,8 @@ def test_follow_up_rejects_unknown_conversation(tmp_path):
 def test_health_reports_hosted_providers(tmp_path, monkeypatch):
     monkeypatch.setattr("askdosm.api.app.check_ollama", lambda settings: "ready")
     monkeypatch.setattr("askdosm.api.app.check_cloudflare", lambda settings: "unavailable")
-    app = create_app(api_settings(tmp_path), service_factory=FakeService)
+    settings = api_settings(tmp_path).model_copy(update={"enable_semantic_search": True})
+    app = create_app(settings, service_factory=FakeService)
 
     with TestClient(app) as client:
         response = client.get("/api/health")

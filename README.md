@@ -1,6 +1,6 @@
 # TanyaDOSM
 
-TanyaDOSM is a natural-language analytics assistant for official Malaysian public statistics. It queries a curated catalogue of **169 DOSM datasets** across 12 domains (demography, labour markets, prices, national accounts, households, education, environment, economic sectors, public safety, statistical indicators, data dictionaries, metadata). A React interface streams a sanitized view of its LangGraph workflow while FastAPI, hosted Ollama Cloud and Cloudflare inference, and deterministic Pandas/DuckDB operations produce source-grounded results.
+TanyaDOSM is a natural-language analytics assistant for official Malaysian public statistics. It queries a curated catalogue of **169 DOSM datasets** across 12 domains (demography, labour markets, prices, national accounts, households, education, environment, economic sectors, public safety, statistical indicators, data dictionaries, metadata). A React interface streams a sanitized view of its LangGraph workflow while FastAPI, hosted Ollama Cloud, optional Cloudflare inference, and deterministic Pandas/DuckDB operations produce source-grounded results.
 
 Answers are grounded in official data, never model memory: the system selects one dataset, plans a constrained query, runs it deterministically, validates the result, and cites the source. It fails explicitly instead of inventing values.
 
@@ -9,12 +9,12 @@ Answers are grounded in official data, never model memory: the system selects on
 - Windows with Python 3.14.x (developed against Python 3.14.3)
 - Node.js 24 and pnpm 10.15.0 (managed through Corepack)
 - [`uv`](https://docs.astral.sh/uv/)
-- An Ollama Cloud API key (Cloudflare credentials are optional; without them the catalogue falls back to lexical search)
+- An Ollama Cloud API key (Cloudflare credentials are optional and used only when semantic search is enabled)
 
 ```powershell
 uv sync
 Copy-Item .env.example .env
-# Add ASKDOSM_OLLAMA_API_KEY to .env. Cloudflare vars are optional.
+# Add ASKDOSM_OLLAMA_API_KEY to .env. Cloudflare vars are optional and only used when ASKDOSM_ENABLE_SEMANTIC_SEARCH=true.
 corepack enable
 corepack install --global pnpm@10.15.0
 pnpm --dir frontend install --frozen-lockfile
@@ -42,8 +42,7 @@ uv run uvicorn askdosm.api.app:app --host 127.0.0.1 --port 8000
 
 TanyaDOSM routes each question to one of three lanes (`QuestionIntent.kind`):
 
-- **Statistics questions** — matched to one curated dataset and answered from data, e.g. *"What was Selangor's population in 2025?"*, *"Show inflation trends in Johor since 2020"*, *"Rank states by unemployment"*.
-- **Multi-dataset questions** — questions that span two subjects are planned as a small declarative DAG and combined with whitelisted joins, e.g. *"GDP per capita"* (GDP ÷ population), *"Compare GDP and inflation"*. Sources for every dataset used are cited.
+- **Statistics questions** — matched to one curated dataset and answered from data, e.g. *"What was Selangor's population in 2025?"*, *"Show inflation trends in Johor since 2020"*, *"Rank states by unemployment"*. A single dataset can still return multiple rows, entities, or periods.
 - **Capability questions** — greetings and *"what data do you have"* return the list of available domains and an example question.
 - **Project questions** — *"what model are you"*, *"where does the data come from"*, *"is this accurate"*, *"do you store my questions"* are answered strictly from curated facts in `data/assistant-facts.json` (English and Malay). Unmatched project questions fall back to the capability answer rather than guessing.
 
@@ -71,7 +70,7 @@ The catalogue lives in `data/catalogue.json`. It currently holds **169 datasets*
 | `hh_income_state` | Households, state | Household income comparisons |
 | `gdp_gni_annual_nominal` | National accounts, annual | GDP and GNI lookups |
 
-Source files are downloaded from official DOSM Parquet URLs. They are validated before replacing the last usable file under `.askdosm-cache/datasets`. Catalogue embeddings are cached separately; statistical rows are never embedded. The web interface lists the available datasets, their frequency and geographic coverage, queryable measures, official source links, and latest monitoring status.
+Source files are downloaded from official DOSM Parquet URLs. They are validated before replacing the last usable file under `.askdosm-cache/datasets`. When semantic search is enabled, catalogue embeddings are cached separately; statistical rows are never embedded. The web interface lists the available datasets, their frequency and geographic coverage, queryable measures, official source links, and latest monitoring status.
 
 ### Dataset cache and monitoring
 
@@ -95,17 +94,13 @@ React/Vite
         -> capability lane (list catalogue domains)
         -> project lane (curated assistant facts)
         -> data lane:
-             hybrid catalogue search (aliases + metadata embeddings, stopword-filtered)
+             lexical catalogue search (curated aliases, stopword-filtered;
+                                        optional semantic reranking)
              -> select and inspect registered dataset
              -> constrained structured query plan
              -> allow-listed filtering and deterministic calculation
              -> validation with at most two replans
              -> deterministic answer, visualization specification, source, execution trace
-        -> multi-dataset lane (when the question spans two subjects):
-             declarative DAG of fetch/combine steps (no code)
-             -> validated against the catalogue and the join whitelist (data/joins.json)
-             -> deterministic fetch + join/ratio/difference/concat
-             -> combined answer with multiple cited sources
 ```
 
 The LLM cannot generate executable Python or SQL. Dataset IDs, columns, metrics, filters, and operations are checked against `data/catalogue.json`. Population and CPI sources apply default `overall` filters unless the question explicitly asks for a breakdown.
@@ -149,9 +144,10 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/catalogue-monitor/check
 | `ASKDOSM_CHAT_MODEL` | `gpt-oss:120b` | Ollama Cloud intent and query-plan model |
 | `ASKDOSM_OLLAMA_API_KEY` | required | Ollama Cloud API credential |
 | `ASKDOSM_OLLAMA_BASE_URL` | `https://ollama.com/v1` | Ollama Cloud OpenAI-compatible endpoint |
+| `ASKDOSM_ENABLE_SEMANTIC_SEARCH` | `false` | Rerank lexical catalogue matches with Cloudflare embeddings |
 | `ASKDOSM_EMBEDDING_MODEL` | `@cf/baai/bge-m3` | Multilingual Cloudflare catalogue embeddings |
-| `ASKDOSM_CLOUDFLARE_ACCOUNT_ID` | optional | Cloudflare account; lexical search is used when absent |
-| `ASKDOSM_CLOUDFLARE_API_TOKEN` | optional | Workers AI token; lexical search is used when absent |
+| `ASKDOSM_CLOUDFLARE_ACCOUNT_ID` | optional | Cloudflare account; required only for semantic search |
+| `ASKDOSM_CLOUDFLARE_API_TOKEN` | optional | Workers AI token; required only for semantic search |
 | `ASKDOSM_CLOUDFLARE_BASE_URL` | `https://api.cloudflare.com/client/v4/accounts` | Cloudflare API endpoint |
 | `ASKDOSM_REQUEST_TIMEOUT` | `30` | Reserved request timeout in seconds |
 | `ASKDOSM_PROVIDER_MAX_RETRIES` | `2` | Retries for transient Ollama Cloud failures |
@@ -164,9 +160,6 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/catalogue-monitor/check
 | `ASKDOSM_MAX_QUESTION_LENGTH` | `500` | API question limit |
 | `ASKDOSM_MIN_MATCH_SCORE` | `0.10` | Floor for a plausible dataset match; lower answers more vague questions (with an assumption note) |
 | `ASKDOSM_CLARIFICATION_GAP` | `0.03` | Score gap below which a cross-domain near-tie asks for clarification |
-| `ASKDOSM_ENABLE_MULTI_DATASET` | `true` | Allow questions that combine more than one dataset |
-| `ASKDOSM_MAX_PLAN_STEPS` | `3` | Maximum steps in a multi-dataset plan |
-| `ASKDOSM_MAX_JOIN_ROWS` | `50000` | Row-count guard for a combined result |
 | `ASKDOSM_NATURAL_PROJECT_ANSWERS` | `true` | Rephrase project/capability answers naturally from curated facts (grounded, with fallback) |
 | `ASKDOSM_CORS_ORIGINS` | local Vite origins | Comma-separated development origins |
 
@@ -196,18 +189,17 @@ Ordinary tests use in-memory fixtures and mocked provider responses. Tests marke
 
 ## Hosted AI, quotas, and privacy
 
-Ollama Cloud receives each question plus the small structured context needed to parse intent and build a constrained query plan. Cloudflare receives catalogue descriptions when their embedding cache is built and the question text for semantic ranking. Statistical dataset rows are not sent to either provider. Provider prompts, raw responses, reasoning, and credentials are not emitted to the browser or stored in run events.
+Ollama Cloud receives each question plus the small structured context needed to parse intent and build a constrained query plan. When semantic search is enabled, Cloudflare receives catalogue descriptions while their embedding cache is built and the question text for semantic ranking. Statistical dataset rows are not sent to either provider. Provider prompts, raw responses, reasoning, and credentials are not emitted to the browser or stored in run events.
 
-The default models are selected for the providers' free tiers, but quotas and availability can change. TanyaDOSM never switches to a paid model or another provider automatically. A Cloudflare failure degrades to deterministic lexical catalogue matching; an Ollama Cloud authentication, quota, or availability failure safely fails the run. Health checks use cached non-generative endpoints and therefore do not spend inference tokens.
+The default models are selected for the providers' free tiers, but quotas and availability can change. TanyaDOSM never switches to a paid model or another provider automatically. When semantic search is enabled, a Cloudflare failure degrades to deterministic lexical catalogue matching; an Ollama Cloud authentication, quota, or availability failure safely fails the run. Health checks use cached non-generative endpoints and therefore do not spend inference tokens.
 
-For production, store `.env` as `root:tanyadosm` with mode `640`. The LXC requires outbound HTTPS access to `api.ollama.com` and `api.cloudflare.com`; GPU passthrough is not required.
+For production, store `.env` as `root:tanyadosm` with mode `640`. The LXC requires outbound HTTPS access to `api.ollama.com` (and `api.cloudflare.com` when semantic search is enabled); GPU passthrough is not required.
 
 The benchmark in `evals/questions.json` contains 50 cases. `evals/evaluate.py` validates its structure and category distribution; running live model scoring is intentionally opt-in because it incurs API calls.
 
 ## Data interpretation and limitations
 
-- Only whitelisted dataset pairs may be combined (see `data/joins.json`); other multi-dataset joins are out of scope. At most three plan steps per question.
-- Forecasting, causal claims, general knowledge, user accounts, and production-grade authentication are out of scope.
+- Each answer uses one registered dataset. Questions requiring two different datasets to be combined are out of scope.
 - Forecasting, causal claims, general knowledge, user accounts, and production-grade authentication are out of scope.
 - Population values are in thousands of people and may vary slightly when detailed categories are summed because of rounding.
 - Labour-force figures cross a population-benchmark break in 2025; the UI exposes this dataset provenance, but users must interpret cross-break trends cautiously.

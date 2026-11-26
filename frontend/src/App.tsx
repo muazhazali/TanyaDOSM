@@ -50,7 +50,6 @@ const examples = [
   { label: 'Forest reserves', topic: 'Environment', icon: '🌳', question: 'Which state has the largest forest reserves?' },
   { label: 'Fish landings', topic: 'Agriculture', icon: '🐟', question: 'Show marine fish landings in Perak since 2018.' },
   { label: 'Crops', topic: 'Agriculture', icon: '🌾', question: 'Show rice production by state in the latest year.' },
-  { label: 'Combine two topics', topic: 'Mixed', icon: '🧮', question: 'What is the GDP per capita for Malaysia?' },
   { label: 'Tanya dalam BM', topic: 'Bahasa Melayu', icon: '🇲🇾', question: 'Negeri mana mempunyai penduduk paling ramai pada tahun 2025?' },
   { label: 'Pendapatan isi rumah', topic: 'Bahasa Melayu', icon: '💵', question: 'Apakah pendapatan isi rumah purata di Selangor?' },
   { label: 'Pengangguran', topic: 'Bahasa Melayu', icon: '📉', question: 'Tunjukkan kadar pengangguran di Malaysia sejak 2020.' },
@@ -69,16 +68,14 @@ const nodeLabels: Record<string, string> = {
   inspect_schema: 'Checking what the data contains', build_query_plan: 'Preparing your request', execute_query: 'Looking up the figures',
   analyze_result: 'Working out the answer', validate_result: 'Double-checking the result', generate_visualization: 'Preparing the chart',
   generate_response: 'Writing your answer', graceful_failure: 'Preparing a helpful response',
-  plan_multi: 'Planning which data to combine', validate_multi: 'Checking the plan', execute_multi: 'Looking up and combining figures',
-  generate_multi_response: 'Writing your combined answer',
 }
 
 const publicSteps = [
   { label: 'Reading your question', description: 'Working out the topic, place and time period.', nodes: ['parse_question'] },
   { label: 'Finding the right official data', description: 'Matching your question with an official DOSM dataset.', nodes: ['search_catalogue', 'select_dataset'] },
-  { label: 'Checking the data', description: 'Confirming the available fields and how recent the data is.', nodes: ['inspect_schema', 'plan_multi', 'validate_multi'] },
-  { label: 'Working out the answer', description: 'Looking up the figures, calculating, and checking the result.', nodes: ['build_query_plan', 'execute_query', 'analyze_result', 'validate_result', 'execute_multi'] },
-  { label: 'Preparing your result', description: 'Presenting the answer and chart clearly.', nodes: ['generate_visualization', 'generate_response', 'generate_multi_response', 'graceful_failure'] },
+  { label: 'Checking the data', description: 'Confirming the available fields and how recent the data is.', nodes: ['inspect_schema'] },
+  { label: 'Working out the answer', description: 'Looking up the figures, calculating, and checking the result.', nodes: ['build_query_plan', 'execute_query', 'analyze_result', 'validate_result'] },
+  { label: 'Preparing your result', description: 'Presenting the answer and chart clearly.', nodes: ['generate_visualization', 'generate_response', 'graceful_failure'] },
 ] as const
 
 function StatusPill({ status }: { status: RunStatus }) {

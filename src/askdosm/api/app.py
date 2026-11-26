@@ -94,9 +94,11 @@ def create_app(settings: Settings | None = None, service_factory=None) -> FastAP
         async with health_lock:
             now = monotonic()
             if now - float(health_cache["checked_at"]) >= 30:
-                llm_status, embedding_status = await asyncio.gather(
-                    asyncio.to_thread(check_ollama, config),
-                    asyncio.to_thread(check_cloudflare, config),
+                llm_status = await asyncio.to_thread(check_ollama, config)
+                embedding_status = (
+                    await asyncio.to_thread(check_cloudflare, config)
+                    if config.enable_semantic_search
+                    else "disabled"
                 )
                 health_cache.update(
                     checked_at=now,
